@@ -1,0 +1,8 @@
+{
+  "scope": "读取 FIN 文本与二进制帧，检查掩码方向、最小长度编码与预算。最大 65535 字节，不处理握手、分片或 UTF-8 验证。",
+  "domain": "0 到 15 字节帧、0 到 7 字节上限与掩码方向。",
+  "mutant": [
+    "    let body = start + (if masked { 4 } else { 0 }); if n > limit || frame.len < body + n { return -1; }",
+    "    let body = start + (if masked { 4 } else { 0 }); if n >= limit || frame.len < body + n { return -1; }"
+  ]
+}
