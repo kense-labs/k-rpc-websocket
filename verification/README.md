@@ -1,19 +1,19 @@
 # 有限域契约验证
 
-- 实现提交 `815bcd97de9cf3764670c11e4e8b3c2e8470eed5`，工具 `k v0.2.2-1-gad64ed9-dirty (runtime 2f7840622c2e)`
-- [端到端程序](../tests/e2e.k) 通过。验证范围为读取 FIN 文本与二进制帧，检查掩码方向、最小长度编码与预算。最大 65535 字节，不处理握手、分片或 UTF-8 验证。
-- [独立判据及枚举](model.k) 生成 256 个观察值，期望为真的有 36 个，为假的有 220 个。
-- 输入边界为0 到 15 字节帧、0 到 7 字节上限与掩码方向。
-- 契约文件 SHA-256 为 `922b4ef692461785ffde13107d6504c750784a2da6d14ad65ab7f4df93599d8e`。
+- 实现提交 `6535367f44a6963b4b5a2034c312773ab76003c3`，工具 `k v0.4.1-65-gaa152f5 (runtime ad0b647c1a57)`
+- [端到端程序](../tests/e2e.k) 通过。验证范围为纯 K HTTP/1.1 WebSocket 客户端升级、双向帧编解码、分片和 UTF-8、掩码、Ping/Pong、关闭与取消。头部 16 KiB，消息 16 MiB。调用方负责传输、超时和控制帧回复。未实现扩展、子协议、服务端升级和远程拨号会话。
+- [独立判据及枚举](model.k) 生成 1456 个观察值，期望为真的有 64 个，为假的有 1392 个。
+- 输入边界为原 256 项短帧，1024 项接收状态、操作码、帧标志和长度组合，128 项握手响应，48 项异常或边界输入。TCP 回环另测最长 65536 字节。模型未覆盖所有字节串、系统随机源或并发。
+- 契约文件 SHA-256 为 `48b54b376bfd8674a27f8bb3de1b603f48ad48eb9043ba9cf5dadc8d4c252ca1`。
 
 ## 结果
 
 ```text
-states: 511 generated, 256 distinct, 0 left on queue, depth 2
-actions (times enabled): Done=255 Evaluate=255
+states: 2911 generated, 1456 distinct, 0 left on queue, depth 2
+actions (times enabled): Done=1455 Evaluate=1455
 VERDICT: PASS
-states: 513 generated, 257 distinct, 0 left on queue, depth 2
-actions (times enabled): Done=256 Evaluate=256
+states: 2913 generated, 1457 distinct, 0 left on queue, depth 2
+actions (times enabled): Done=1456 Evaluate=1456
 VERDICT: PASS
 ```
 
@@ -21,7 +21,7 @@ TLC 穷举前 N−1 和全部 N 个观察值。每个编号由 K 测试程序的
 
 ## 反例
 
-在临时副本把 `    let body = start + (if masked { 4 } else { 0 }); if n > limit || frame.len < body + n { return -1; }` 改为 `    let body = start + (if masked { 4 } else { 0 }); if n >= limit || frame.len < body + n { return -1; }` 后，第 0 号观察值出现反例。预期 1，实际 0，后置条件 1。模型中反转 Observed 判断也触发 ContractHolds 违规。原始源码未被更改。
+在临时副本把 `n > limit - r.pending.len` 改为 `n > limit` 后，第 513 号观察值出现反例。预期 0，实际 1，后置条件 0。模型中反转 Observed 判断也触发 ContractHolds 违规。原始源码未被更改。
 
 ## 复核
 
