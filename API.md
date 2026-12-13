@@ -22,3 +22,11 @@ websocket_diagnostic(error) -> Diagnostic
 - consume 每次读取一帧，返回消耗字节数和事件。masked 为真时要求对端帧带掩码。调用者保留不完整帧，返回 0 时不丢弃任何输入。每条完整消息上限 16 MiB。事件 0 只缓存数据，1 文本，2 二进制，8 关闭，9 Ping，10 Pong。控制帧独立交付，调用者负责回复。
 - 返回 -1 协议错误，-2 超预算，-3 已停止，-4 文本非法。失败和 cancel 均清空缓存并终止接收，不修改调用方输出。每条连接独占 Receiver。每次成功追加数据，空事件可由操作码区分。
 - read_message 保留单个 FIN 文本或二进制帧接口，上限 65535 字节，校验 UTF-8，错误或不完整时返回 -1。
+
+## Remotedialer 反向隧道接口（rancher/remotedialer 线协议）
+
+- `upgrade_headers(host, path, extra_headers, nonce, out)`：在客户端 WebSocket 升级请求中附加自定义头（如 `X-Tunnel-Id`、`Authorization`），拒绝覆盖 `Host`/`Upgrade`/`Connection`/`Sec-WebSocket-*` 等协议头。
+- `put_varint` / `read_varint` / `rd_encode` / `rd_decode`：实现与 Go `encoding/binary` 字节兼容的有符号 ZigZag varint 与 `remotedialer` 8 类二进制消息（`Data`、`Connect`、`Error`、`AddClient`、`RemoveClient`、`Pause`、`Resume`、`SyncConnections`）。
+- `rd_encode_sync_ids` / `rd_decode_sync_ids` / `rd_stale_ids`：实现 `SyncConnections` 小端 `int64[]` 编解码与有序差集计算（拒绝未排序或负数 ID）。
+- `rd_authorize_target(proto, addr, rules)`：按 `tcp`/`tcp4`/`tcp6` 与精确 `(host, port)` 白名单校验反向拨号目标，默认拒绝。
+- `rd_client_connect` / `rd_client_step` / `rd_session_close_all`：轮询驱动的多路复用反向拨号客户端（最多 16 条并发连接），处理 `Ping`/`Pong`、背压 `Pause`/`Resume`、授权拒绝回写 `Error`、目标连接双向转发与 `SyncConnections` 过期连接回收。
