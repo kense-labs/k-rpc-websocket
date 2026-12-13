@@ -15,7 +15,44 @@ fn main() {
     var out: u8[>..] = []; assert(rpc_websocket::read_message(data, true, 5, out) == 11 && out[..] == "Hello");
     assert(rpc_websocket::read_message(data[..10], true, 5, out) == -1 && out.len == 5);
     session(c, peer);
+    remotedialer_checks();
     print("E2E OK");
+}
+fn remotedialer_checks() {
+    // Varint + RDMessage roundtrips across Connect, Data, Error, Pause, Resume, SyncConnections.
+    var wire: u8[>..] = [];
+    let conn_m = rpc_websocket::RDMessage { id: 7, conn_id: 2, kind: rpc_websocket::RD_CONNECT, deadline: 15000, proto: "tcp", address: "127.0.0.1:10250", .. };
+    assert(rpc_websocket::rd_encode(conn_m, wire));
+    var dec = rpc_websocket::RDMessage { .. };
+    assert(rpc_websocket::rd_decode(wire, dec) && dec.id == 7 && dec.conn_id == 2 && dec.kind == rpc_websocket::RD_CONNECT && dec.proto[..] == "tcp" && dec.address[..] == "127.0.0.1:10250");
+
+    // SyncConnections little-endian int64[] and stale ID diff.
+    var sync_bytes: u8[>..] = [];
+    let local_ids: i64[3] = [2, 5, 9];
+    let peer_ids:  i64[2] = [2, 9];
+    assert(rpc_websocket::rd_encode_sync_ids(local_ids[..], sync_bytes) && sync_bytes.len == 24);
+    var parsed_ids: i64[>..] = [];
+    assert(rpc_websocket::rd_decode_sync_ids(sync_bytes, parsed_ids) && parsed_ids.len == 3 && parsed_ids[1] == 5);
+    var stale: i64[>..] = [];
+    assert(rpc_websocket::rd_stale_ids(local_ids[..], peer_ids[..], stale) && stale.len == 1 && stale[0] == 5);
+
+    // Authorizer rules: exact host + port match, default deny.
+    let rules: rpc_websocket::RDAllowRule[2] = [
+        rpc_websocket::RDAllowRule { host: "127.0.0.1", port: 10250 },
+        rpc_websocket::RDAllowRule { host: "::1", port: 10250 },
+    ];
+    assert(rpc_websocket::rd_authorize_target("tcp", "127.0.0.1:10250", rules[..]));
+    assert(rpc_websocket::rd_authorize_target("tcp6", "[::1]:10250", rules[..]));
+    assert(!rpc_websocket::rd_authorize_target("tcp", "127.0.0.1:22", rules[..]));
+    assert(!rpc_websocket::rd_authorize_target("tcp", "169.254.169.254:10250", rules[..]));
+    assert(!rpc_websocket::rd_authorize_target("udp", "127.0.0.1:10250", rules[..]));
+
+    // Custom header upgrade allows x-tunnel-id and rejects hop-by-hop override.
+    var nonce: u8[16] = [0; 16]; var req = str("");
+    assert(rpc_websocket::upgrade_headers("127.0.0.1:33795", "/connect", "X-Tunnel-Id: node1\r\n", nonce, req));
+    assert(find(req, "X-Tunnel-Id: node1\r\n") >= 0);
+    var bad_req = str("keep");
+    assert(!rpc_websocket::upgrade_headers("127.0.0.1:33795", "/connect", "Host: evil\r\n", nonce, bad_req) && bad_req[..] == "keep");
 }
 fn handshake() {
     let nonce = "the sample nonce"; var answer = str("");

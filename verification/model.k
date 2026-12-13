@@ -17,6 +17,7 @@ fn main() {
     for issue in 12 { for mask in 2 { for stop in 2 {
         bad_law(index, issue, mask, stop); index += 1;
     } } }
+    remotedialer_cases(index);
 }
 // Independent frame table. Previously fragmented data contains one byte.
 fn frame_law(index: i64, prior: i64, op: i64, bits: i64, size: i64) {
@@ -68,4 +69,115 @@ fn bad_law(index: i64, issue: i64, mask: i64, stop: i64) {
     let ok = stop == 0 && mask == 0 && issue == 11;
     let post = if ok { n == 5 && event == 2 && out[..] == "kabc" } else { n < 0 && event == 0 && out[..] == "k" && r.stopped };
     law(index, ok, n > 0, post);
+}
+fn remotedialer_cases(start_index: i64) {
+    var index = start_index;
+    // 64 observations: rd_encode & rd_decode across all kinds, invalid kinds, bad connect/sync/pause payloads.
+    for kind_i in 8 { for variant in 8 {
+        let kind = if variant == 1 { 0 } else if variant == 2 { 9 } else { kind_i + 1 };
+        let cid = if variant == 3 { -1 } else { 4 };
+        var m = rpc_websocket::RDMessage { id: 100 + kind_i, conn_id: cid, kind: kind, deadline: 15000, .. };
+        if kind == rpc_websocket::RD_DATA {
+            m.payload.append("hello");
+        } else if kind == rpc_websocket::RD_CONNECT {
+            m.proto = if variant == 4 { "" } else { "tcp" };
+            m.address = if variant == 5 { "bad addr" } else { "127.0.0.1:10250" };
+        } else if kind == rpc_websocket::RD_ERROR {
+            m.address = if variant == 6 { "EOF" } else { "dial failed" };
+        } else if kind == rpc_websocket::RD_ADD_CLIENT || kind == rpc_websocket::RD_REMOVE_CLIENT {
+            m.address = if variant == 4 { "nosession" } else { "node1/3" };
+        } else if kind == rpc_websocket::RD_PAUSE || kind == rpc_websocket::RD_RESUME {
+            if variant == 5 { m.payload.append("x"); }
+        } else if kind == rpc_websocket::RD_SYNC_CONNS {
+            if variant == 4 { m.payload.append("12345"); }
+            else { assert(rpc_websocket::rd_encode_sync_ids([1, 2], m.payload)); }
+        }
+        var wire = str("pre");
+        let enc_ok = rpc_websocket::rd_encode(m, wire);
+        var exp = variant != 1 && variant != 2 && variant != 3;
+        if kind == rpc_websocket::RD_CONNECT && (variant == 4 || variant == 5) { exp = false; }
+        if (kind == rpc_websocket::RD_ADD_CLIENT || kind == rpc_websocket::RD_REMOVE_CLIENT) && variant == 4 { exp = false; }
+        if (kind == rpc_websocket::RD_PAUSE || kind == rpc_websocket::RD_RESUME) && variant == 5 { exp = false; }
+        if kind == rpc_websocket::RD_SYNC_CONNS && variant == 4 { exp = false; }
+        var post = wire[..] == "pre";
+        if exp && enc_ok {
+            var dec = rpc_websocket::RDMessage { .. };
+            post = rpc_websocket::rd_decode(wire[3..], dec) && dec.kind == kind && dec.conn_id == cid && dec.id == m.id;
+        }
+        law(index, exp, enc_ok, post); index += 1;
+    } }
+
+    // 64 observations: rd_authorize_target across protocols, hosts, ports, and allowlist rules.
+    let protos = ["tcp", "tcp4", "tcp6", "udp"];
+    let addrs = [
+        "127.0.0.1:10250",
+        "127.0.0.1:22",
+        "169.254.169.254:10250",
+        "[::1]:10250",
+        "[::1]:80",
+        "127.0.0.1:0",
+        "127.0.0.1:70000",
+        "noport",
+    ];
+    let rules: rpc_websocket::RDAllowRule[2] = [
+        rpc_websocket::RDAllowRule { host: "127.0.0.1", port: 10250 },
+        rpc_websocket::RDAllowRule { host: "::1", port: 10250 },
+    ];
+    for pi in 4 { for ai in 8 { for empty_rules in 2 {
+        let got = if empty_rules == 1 {
+            rpc_websocket::rd_authorize_target(protos[pi], addrs[ai], [])
+        } else {
+            rpc_websocket::rd_authorize_target(protos[pi], addrs[ai], rules[..])
+        };
+        let want = pi < 3 && empty_rules == 0 && (ai == 0 || ai == 3);
+        law(index, want, got, protos[pi].len >= 3); index += 1;
+    } } }
+
+    // 64 observations: 32 rd_stale_ids + 32 upgrade_headers checks.
+    for li in 4 { for pi in 8 {
+        var loc: i64[>..] = [];
+        if li == 0 { loc.push(1); loc.push(3); loc.push(5); }
+        else if li == 1 { loc.push(1); loc.push(2); }
+        else if li == 2 { loc.push(3); loc.push(1); } // unsorted
+        else { loc.push(-1); loc.push(2); } // negative
+        var pr: i64[>..] = [];
+        if pi == 0 { pr.push(1); pr.push(5); }
+        else if pi == 1 { pr.push(1); pr.push(2); pr.push(3); pr.push(5); }
+        else if pi == 2 {}
+        else if pi == 3 { pr.push(3); }
+        else if pi == 4 { pr.push(5); pr.push(1); } // unsorted
+        else if pi == 5 { pr.push(1); pr.push(1); } // duplicate
+        else if pi == 6 { pr.push(-2); }
+        else { pr.push(2); pr.push(5); }
+        var stale: i64[>..] = [];
+        stale.push(99);
+        let ok = rpc_websocket::rd_stale_ids(loc, pr, stale);
+        let want = li < 2 && (pi < 4 || pi == 7);
+        var post = stale.len == 1 && stale[0] == 99;
+        if want && ok {
+            let want_len = if li == 0 && pi == 0 { 1 } else if li == 0 && pi == 1 { 0 } else if li == 0 && pi == 2 { 3 } else if li == 0 && pi == 3 { 2 } else if li == 0 && pi == 7 { 2 } else if li == 1 && pi == 0 { 1 } else if li == 1 && pi == 1 { 0 } else if li == 1 && pi == 2 { 2 } else if li == 1 && pi == 3 { 2 } else { 1 };
+            post = stale.len == want_len;
+        }
+        law(index, want, ok, post); index += 1;
+    } }
+    let hdr_cases = [
+        "",
+        "X-Tunnel-Id: node1\r\n",
+        "X-Tunnel-Id: node1\r\nAuthorization: Bearer tok\r\n",
+        "X-Tunnel-Id: node1",
+        "Host: evil\r\n",
+        "Upgrade: h2c\r\n",
+        "Sec-WebSocket-Key: fixed\r\n",
+        "Bad Header: v\r\n",
+    ];
+    for hi in 8 { for path_bad in 2 { for host_bad in 2 {
+        var nonce: u8[16] = [0; 16];
+        var out = str("stay");
+        let h = if host_bad == 1 { "bad host" } else { "127.0.0.1:33795" };
+        let p = if path_bad == 1 { "relative" } else { "/connect" };
+        let ok = rpc_websocket::upgrade_headers(h, p, hdr_cases[hi], nonce, out);
+        let want = hi < 3 && path_bad == 0 && host_bad == 0;
+        let post = if want { starts_with(out, "stayGET /connect HTTP/1.1\r\n") } else { out[..] == "stay" };
+        law(index, want, ok, post); index += 1;
+    } } }
 }
