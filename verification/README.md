@@ -1,6 +1,6 @@
 # 有限域契约验证
 
-- 实现提交 `4dd63e7c5b318eade6b1190387120c5f359f515c`，工具 `k v0.4.1-65-gaa152f5 (runtime ad0b647c1a57)`
+- 实现提交 `4dd63e7c5b318eade6b1190387120c5f359f515c`，工具 `k v0.8.5 (runtime 05df1a2ae2ee)`
 - [端到端程序](../tests/e2e.k) 通过。验证范围为纯 K HTTP/1.1 WebSocket 客户端升级（含自定义请求头校验）、双向帧编解码、分片和 UTF-8、掩码、Ping/Pong、关闭与取消，以及与 rancher/remotedialer 兼容的反向隧道二进制线协议（ZigZag varint、8 类消息、SyncConnections 过期连接计算、精确 host+port 拨号白名单与 16 路多路复用客户端）。头部 16 KiB，消息 16 MiB。未实现扩展、子协议和服务端升级。
 - [独立判据及枚举](model.k) 生成 1648 个观察值，期望为真的有 116 个，为假的有 1532 个。
 - 输入边界为原 256 项短帧，1024 项接收状态、操作码、帧标志和长度组合，128 项握手响应，48 项异常或边界输入；新增 64 项 remotedialer 线协议编解码、64 项拨号目标授权白名单、32 项 SyncConnections 过期连接差集与 32 项自定义升级头校验，共 1648 项。真实上游 remotedialer 服务端互通由独立联测覆盖。
