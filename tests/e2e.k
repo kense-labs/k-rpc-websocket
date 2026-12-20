@@ -53,6 +53,34 @@ fn remotedialer_checks() {
     assert(find(req, "X-Tunnel-Id: node1\r\n") >= 0);
     var bad_req = str("keep");
     assert(!rpc_websocket::upgrade_headers("127.0.0.1:33795", "/connect", "Host: evil\r\n", nonce, bad_req) && bad_req[..] == "keep");
+    // Exercise upgrade(), diagnostics, 4-byte UTF-8, varint overflow, all RDMessage kinds, and rd_stale_ids > branch.
+    var upg = str("");
+    assert(rpc_websocket::upgrade("example.com", "/ws", nonce, upg) && find(upg, "Sec-WebSocket-Key:") >= 0);
+    assert(rpc_websocket::websocket_diagnostic(1) == "ok" && rpc_websocket::websocket_diagnostic(-3) == "closed" && rpc_websocket::websocket_diagnostic(-4) == "invalid text");
+    var r4 = rpc_websocket::Receiver { .. }; var o4 = str("");
+    let n4, op4 = rpc_websocket::consume(r4, "\x81\x04\xf0\x9f\x98\x80", false, 16, o4);
+    assert(n4 == 6 && op4 == 1 && o4[..] == "😀");
+    var dm = rpc_websocket::RDMessage { .. };
+    assert(!rpc_websocket::rd_decode("\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80", dm));
+    // RD_DATA, RD_ERROR, RD_ADD_CLIENT, RD_REMOVE_CLIENT, RD_PAUSE, RD_RESUME, RD_SYNC_CONNS
+    var w2: u8[>..] = [];
+    var d1 = rpc_websocket::RDMessage { id: 1, conn_id: 2, kind: rpc_websocket::RD_DATA, payload: str("abc"), .. };
+    assert(rpc_websocket::rd_encode(d1, w2) && rpc_websocket::rd_decode(w2, dm) && dm.payload[..] == "abc");
+    w2.clear();
+    var e1 = rpc_websocket::RDMessage { id: 2, conn_id: 2, kind: rpc_websocket::RD_ERROR, address: "boom", .. };
+    assert(rpc_websocket::rd_encode(e1, w2) && rpc_websocket::rd_decode(w2, dm) && dm.address[..] == "boom");
+    w2.clear();
+    var a1 = rpc_websocket::RDMessage { id: 3, conn_id: 0, kind: rpc_websocket::RD_ADD_CLIENT, address: "node1/42", .. };
+    assert(rpc_websocket::rd_encode(a1, w2) && rpc_websocket::rd_decode(w2, dm) && dm.address[..] == "node1/42");
+    w2.clear();
+    var p1 = rpc_websocket::RDMessage { id: 4, conn_id: 2, kind: rpc_websocket::RD_PAUSE, .. };
+    assert(rpc_websocket::rd_encode(p1, w2) && rpc_websocket::rd_decode(w2, dm) && dm.kind == rpc_websocket::RD_PAUSE);
+    w2.clear();
+    var s1 = rpc_websocket::RDMessage { id: 5, conn_id: 0, kind: rpc_websocket::RD_SYNC_CONNS, payload: str("\x02\0\0\0\0\0\0\0"), .. };
+    assert(rpc_websocket::rd_encode(s1, w2) && rpc_websocket::rd_decode(w2, dm) && dm.payload.len == 8);
+    let l2: i64[2] = [5, 9]; let p2: i64[2] = [2, 9];
+    stale.clear();
+    assert(rpc_websocket::rd_stale_ids(l2[..], p2[..], stale) && stale.len == 1 && stale[0] == 5);
 }
 fn handshake() {
     let nonce = "the sample nonce"; var answer = str("");

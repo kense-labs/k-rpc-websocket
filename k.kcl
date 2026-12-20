@@ -1,6 +1,6 @@
 package {
     name = "rpc_websocket"
-    version = "0.2.0"
+    version = "0.2.1"
     license = "MIT"
     edition = "2026"
     description = "K0461 K 双向消息流 (网络服务 / 服务通信)"
