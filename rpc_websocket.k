@@ -6,7 +6,7 @@ import net;
 import base64;
 import .internal.ws_utf8;
 
-fn read_message(frame: const u8[:], masked: bool, limit: i64, out: u8[>..]&) -> i64 {
+inline fn read_message(frame: const u8[:], masked: bool, limit: i64, out: u8[>..]&) -> i64 {
     if frame.len < 2 || (frame[0] != 129 && frame[0] != 130) || limit < 0 { return -1; }
     var r = Receiver { .. };
     let used, event = consume(r, frame, masked, if limit > 65535 { 65535 } else { limit }, out);
@@ -14,7 +14,7 @@ fn read_message(frame: const u8[:], masked: bool, limit: i64, out: u8[>..]&) -> 
 }
 
 // RFC 6455 uses SHA-1 on exactly 24 bytes of base64 and the 36 byte GUID.
-fn rotate(x: u32, n: i64) -> u32 { return (x << n) | (x >> (32 - n)); }
+inline fn rotate(x: u32, n: i64) -> u32 { return (x << n) | (x >> (32 - n)); }
 fn accept_value(nonce: const u8[:], out: u8[>..]&) -> bool {
     if nonce.len != 16 { return false; }
     var bytes = str(""); base64::encode(bytes, nonce);
@@ -48,7 +48,7 @@ fn upgrade(host: const u8[:], path: const u8[:], nonce: u8[:], out: u8[>..]&) ->
     out.append(str("GET ", path, " HTTP/1.1\r\nHost: ", host, "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "));
     base64::encode(out, nonce); out.append("\r\n\r\n"); return true;
 }
-fn lower(s: const u8[:]) -> u8[>..] {
+inline fn lower(s: const u8[:]) -> u8[>..] {
     var out = str(""); for c in s { if c >= 65 && c <= 90 { out.push(c + 32); } else { out.push(c); } }
     return out;
 }
@@ -99,7 +99,7 @@ fn close_ok(body: const u8[:]) -> bool {
     if !((code >= 1000 && code <= 1014 && code != 1004 && code != 1005 && code != 1006) || (code >= 3000 && code <= 4999)) { return false; }
     return ws_utf8::valid(body[2..]);
 }
-fn allowed(op: i64) -> bool { return op == 0 || op == 1 || op == 2 || op == 8 || op == 9 || op == 10; }
+inline fn allowed(op: i64) -> bool { return op == 0 || op == 1 || op == 2 || op == 8 || op == 9 || op == 10; }
 // Caller chooses data fragmentation. Every client frame gets its own mask.
 fn encode_frame(op: i64, fin: bool, client: bool, data: const u8[:], out: u8[>..]&) -> bool {
     if !allowed(op) || data.len > 16777216 || (op >= 8 && (!fin || data.len > 125)) { return false; }
@@ -117,7 +117,7 @@ fn encode_frame(op: i64, fin: bool, client: bool, data: const u8[:], out: u8[>..
     for i in data.len { out.push(data[i] ^ key[i % 4]); }
     return true;
 }
-fn cancel(r: Receiver&) {
+inline fn cancel(r: Receiver&) {
     r.pending.clear(); r.kind = 0; r.stopped = true; r.text = ws_utf8::Decoder { .. };
 }
 fn fail(r: Receiver&, code: i64) -> i64, i64 { cancel(r); return code, 0; }
@@ -441,7 +441,7 @@ fn rd_send_error(s: RDSession&, conn_id: i64, reason: const u8[:]) -> bool {
     return rd_send_msg(s, m);
 }
 
-fn rd_find_conn(s: const RDSession&, conn_id: i64) -> i64 {
+inline fn rd_find_conn(s: const RDSession&, conn_id: i64) -> i64 {
     for i in 16 { if s.conns[i].active && s.conns[i].conn_id == conn_id { return i; } }
     return -1;
 }

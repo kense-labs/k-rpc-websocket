@@ -3,7 +3,7 @@ namespace ws_utf8;
 import std;
 
 struct Decoder { seen: i64 = 0, start: i64 = 0, left: i64 = 0, low: u8 = 128, high: u8 = 191, failed: bool = false }
-fn offset(d: Decoder&) -> i64 { return if d.failed || d.left > 0 { d.start } else { d.seen }; }
+inline fn offset(d: Decoder&) -> i64 { return if d.failed || d.left > 0 { d.start } else { d.seen }; }
 fn feed(d: Decoder&, s: const u8[:]) -> bool {
     if d.failed { return false; }
     for c in s {
@@ -22,5 +22,5 @@ fn feed(d: Decoder&, s: const u8[:]) -> bool {
     }
     return true;
 }
-fn finish(d: Decoder&) -> bool { if d.left != 0 { d.failed = true; } return !d.failed; }
-fn valid(s: const u8[:]) -> bool { var d = Decoder { .. }; return feed(d, s) && finish(d); }
+inline fn finish(d: Decoder&) -> bool { if d.left != 0 { d.failed = true; } return !d.failed; }
+fn valid(s: const u8[:]) -> bool { var i = 0; let n = s.len; while i < n && s[i] < 128 { i += 1; } if i == n { return true; } var d = Decoder { .. }; return feed(d, s[i..]) && finish(d); }
